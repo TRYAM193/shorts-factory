@@ -102,6 +102,8 @@ class VideoParams(BaseModel):
     text_fore_color: Optional[str] = "#FFFFFF"
     text_background_color: Union[bool, str] = True
     rounded_subtitle_background: bool = False
+    subtitle_style: Optional[str] = "classic"  # classic, dynamic
+    active_word_color: Optional[str] = "#FFCC00"
 
     font_size: int = 60
     stroke_color: Optional[str] = "#000000"

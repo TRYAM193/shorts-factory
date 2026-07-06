@@ -1,0 +1,58 @@
+{
+  "job_id": "fitness-placeholder-2026-07-01-001",
+  "niche": "fitness",
+  "video_subject": "20-second posture reset for desk workers",
+  "video_script": "Stop [slouching]. Lift your [chest], pull your [shoulders] back, and stack your ears over your ribs. Now [reset] every hour.",
+  "video_terms": [
+    "desk posture exercise",
+    "mobility stretch",
+    "home workout",
+    "healthy office",
+    "fitness reset"
+  ],
+  "caption_style": {
+    "subtitle_position": "custom",
+    "custom_position": 60.0,
+    "subtitle_style": "dynamic",
+    "active_word_color": "#FFCC00",
+    "font_name": "STHeitiMedium.ttc",
+    "font_size": 76,
+    "text_fore_color": "#FFFFFF",
+    "text_background_color": false,
+    "rounded_subtitle_background": false,
+    "stroke_color": "#000000",
+    "stroke_width": 2
+  },
+  "youtube_channel": {
+    "name": "PLACEHOLDER_CHANNEL_NAME",
+    "handle": "@PLACEHOLDER_HANDLE",
+    "niche": "fitness"
+  },
+  "youtube_metadata": {
+    "title": "Fix Your Desk Posture in 20 Seconds #Shorts",
+    "description": "A fast posture reset for desk workers. Placeholder channel launch video.",
+    "tags": [
+      "fitness",
+      "posture",
+      "deskwork",
+      "mobility",
+      "shorts"
+    ],
+    "privacy_status": "unlisted",
+    "made_for_kids": false,
+    "contains_synthetic_media": true
+  },
+  "voice_name": "en-US-GuyNeural-Male",
+  "voice_rate": 1.08,
+  "video_aspect": "9:16",
+  "video_concat_mode": "sequential",
+  "video_transition_mode": "FadeIn",
+  "video_clip_duration": 3,
+  "match_materials_to_script": true,
+  "video_count": 1,
+  "video_source": "pexels",
+  "video_language": "en-US",
+  "subtitle_enabled": true,
+  "output_bucket": "shorts-factory-renders-web-automations-496916",
+  "make_public": false
+}

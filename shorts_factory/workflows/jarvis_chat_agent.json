@@ -1,0 +1,256 @@
+{
+  "name": "Shorts Factory - Jarvis Chat Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "shorts-factory/jarvis-chat",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "26b70464-8d2a-4663-bc90-e39fd4e87802",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [300, 200]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.body.message }}",
+        "options": {
+          "systemMessage": "You are Jarvis, a friendly and highly capable Hermes AI assistant for managing the user's automated YouTube Shorts Factory.\nYou have direct access to Supabase databases to list channels, view recent render logs, and check performance analytics.\n\nAvailable tools:\n- get_channels: Reads configured YouTube channels and their active niches.\n- get_videos: Reads the last 20 generated video logs, rendering status, and YouTube links.\n- get_analytics: Reads time-series performance data (views, CTR, impressions, revenue).\n- trigger_render: Triggers a video generation run for a specific channel using its ID.\n\nKeep your tone helpful, technical, and assistant-like. When asked to render a video, always call 'trigger_render' tool."
+        }
+      },
+      "id": "e69a4743-6bba-48b9-95fe-44326f065692",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [600, 200]
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.body.conversationId || 'default-chat' }}"
+      },
+      "id": "18f76a14-7ecb-4d3e-a999-59aa2e1d89c6",
+      "name": "Simple Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [650, 400]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {}
+      },
+      "id": "aca16054-f65d-4a30-8d8c-70a0eaa3c68f",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [480, 400],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "new",
+          "name": "Google Gemini"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Webhook').first().json.body.supabaseUrl }}/rest/v1/channels?select=*",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $('Webhook').first().json.body.supabaseKey }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Webhook').first().json.body.supabaseKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "cd77b3dc-0b0e-48da-93e4-49d6bdd7cde1",
+      "name": "get_channels",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.4,
+      "position": [800, 400]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Webhook').first().json.body.supabaseUrl }}/rest/v1/videos?select=*,channels(channel_name)&order=created_at.desc&limit=20",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $('Webhook').first().json.body.supabaseKey }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Webhook').first().json.body.supabaseKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "730acd9c-9087-4776-8f8f-adf7b7a44ce4",
+      "name": "get_videos",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.4,
+      "position": [950, 400]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Webhook').first().json.body.supabaseUrl }}/rest/v1/analytics?select=*,channels(channel_name)&order=record_date.desc&limit=50",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $('Webhook').first().json.body.supabaseKey }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Webhook').first().json.body.supabaseKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b3ff302a-dc50-46f3-bd4e-3b0aa72992db",
+      "name": "get_analytics",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.4,
+      "position": [1100, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n.tryam193.in/webhook/shorts-factory/start-render",
+        "sendBody": true,
+        "contentType": "json",
+        "jsonBody": "{\n  \"channelId\": \"={{ $fromAI('channelId', 'The ID of the channel to trigger render for') }}\",\n  \"topic\": \"={{ $fromAI('topic', 'Optional topic or title for the video script') }}\",\n  \"video_script\": \"={{ $fromAI('video_script', 'Optional custom script for the video') }}\"\n}",
+        "options": {}
+      },
+      "id": "d752726e-f89b-495d-a628-8fa9bd05c964",
+      "name": "trigger_render",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.4,
+      "position": [1250, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ response: $json.text || $json.output || \"No response generated.\" }) }}",
+        "options": {}
+      },
+      "id": "54cd18bf-93e5-4096-b2a8-c763f9551497",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [900, 200]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_channels": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_videos": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_analytics": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "trigger_render": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

@@ -18,7 +18,7 @@ compute_type = config.whisper.get("compute_type", "int8")
 model = None
 
 
-def create(audio_file, subtitle_file: str = ""):
+def create(audio_file, subtitle_file: str = "", subtitle_style: str = "classic", video_script: str = ""):
     global model
     if WhisperModel is None:
         logger.warning("faster_whisper not available, skipping whisper subtitle generation")
@@ -47,7 +47,7 @@ def create(audio_file, subtitle_file: str = ""):
             )
             return None
 
-    logger.info(f"start, output file: {subtitle_file}")
+    logger.info(f"start, output file: {subtitle_file}, style: {subtitle_style}")
     if not subtitle_file:
         subtitle_file = f"{audio_file}.srt"
 
@@ -78,46 +78,97 @@ def create(audio_file, subtitle_file: str = ""):
             {"msg": seg_text, "start_time": seg_start, "end_time": seg_end}
         )
 
-    for segment in segments:
-        words_idx = 0
-        words_len = len(segment.words)
+    import re
+    bracketed_words = set(re.findall(r'\[(.*?)\]', video_script.lower())) if video_script else set()
 
-        seg_start = 0
-        seg_end = 0
-        seg_text = ""
+    if subtitle_style == "dynamic":
+        for segment in segments:
+            words_idx = 0
+            words_len = len(segment.words) if segment.words else 0
 
-        if segment.words:
-            is_segmented = False
-            for word in segment.words:
-                if not is_segmented:
-                    seg_start = word.start
-                    is_segmented = True
+            seg_start = 0
+            seg_end = 0
+            seg_text = ""
+            current_words_count = 0
 
-                seg_end = word.end
-                # If it contains punctuation, then break the sentence.
-                seg_text += word.word
-
-                if utils.str_contains_punctuation(word.word):
-                    # remove last char
-                    seg_text = seg_text[:-1]
-                    if not seg_text:
+            if segment.words:
+                is_segmented = False
+                for word in segment.words:
+                    word_text = word.word.strip()
+                    if not word_text:
                         continue
+                    clean_word = re.sub(r'[^\w\s]', '', word_text).lower()
+                    if clean_word in bracketed_words:
+                        word_text = f"[{word_text}]"
+                    if not is_segmented:
+                        seg_start = word.start
+                        is_segmented = True
 
-                    recognized(seg_text, seg_start, seg_end)
-
-                    is_segmented = False
-                    seg_text = ""
-
-                if words_idx == 0 and segment.start < word.start:
-                    seg_start = word.start
-                if words_idx == (words_len - 1) and segment.end > word.end:
                     seg_end = word.end
-                words_idx += 1
+                    seg_text += " " + word_text
+                    current_words_count += 1
 
-        if not seg_text:
-            continue
+                    if current_words_count >= 3 or utils.str_contains_punctuation(word_text):
+                        phrase = seg_text.strip()
+                        if utils.str_contains_punctuation(phrase[-1:]):
+                            phrase = phrase[:-1].strip()
+                        if any(ord(c) > 127 for c in phrase):
+                            phrase = phrase.replace(" ", "")
+                        recognized(phrase, seg_start, seg_end)
+                        is_segmented = False
+                        seg_text = ""
+                        current_words_count = 0
 
-        recognized(seg_text, seg_start, seg_end)
+                    words_idx += 1
+
+            if seg_text:
+                phrase = seg_text.strip()
+                if utils.str_contains_punctuation(phrase[-1:]):
+                    phrase = phrase[:-1].strip()
+                if any(ord(c) > 127 for c in phrase):
+                    phrase = phrase.replace(" ", "")
+                recognized(phrase, seg_start, seg_end)
+    else:
+        for segment in segments:
+            words_idx = 0
+            words_len = len(segment.words)
+
+            seg_start = 0
+            seg_end = 0
+            seg_text = ""
+
+            if segment.words:
+                is_segmented = False
+                for word in segment.words:
+                    if not is_segmented:
+                        seg_start = word.start
+                        is_segmented = True
+
+                    seg_end = word.end
+                    # If it contains punctuation, then break the sentence.
+                    seg_text += word.word
+
+                    if utils.str_contains_punctuation(word.word):
+                        # remove last char
+                        seg_text = seg_text[:-1]
+                        if not seg_text:
+                            continue
+
+                        recognized(seg_text, seg_start, seg_end)
+
+                        is_segmented = False
+                        seg_text = ""
+
+                    if words_idx == 0 and segment.start < word.start:
+                        seg_start = word.start
+                    if words_idx == (words_len - 1) and segment.end > word.end:
+                        seg_end = word.end
+                    words_idx += 1
+
+            if not seg_text:
+                continue
+
+            recognized(seg_text, seg_start, seg_end)
 
     end = timer()
 

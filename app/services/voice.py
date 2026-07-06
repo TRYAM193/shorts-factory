@@ -1628,16 +1628,146 @@ def _build_subtitle_items_from_legacy_submaker(
     return sub_items
 
 
-def create_subtitle(sub_maker: SubMaker, text: str, subtitle_file: str):
+def _build_dynamic_subtitle_items_from_edge_cues(
+    sub_maker: SubMaker, original_text: str, max_words: int = 3
+) -> list[str]:
+    import re
+    bracketed_words = set(re.findall(r'\[(.*?)\]', original_text.lower())) if original_text else set()
+
+    formatter = _build_subtitle_formatter()
+    sub_items = []
+    sub_index = 0
+    current_words = []
+    current_start_time = None
+
+    for cue in sub_maker.cues:
+        cue_text = unescape(cue.content).strip()
+        if not cue_text:
+            continue
+
+        clean_cue = re.sub(r'[^\w\s]', '', cue_text).lower()
+        if clean_cue in bracketed_words:
+            cue_text = f"[{cue_text}]"
+
+        if current_start_time is None:
+            current_start_time = int(cue.start.total_seconds() * 10000000)
+
+        current_end_time = int(cue.end.total_seconds() * 10000000)
+        current_words.append(cue_text)
+
+        if len(current_words) >= max_words or cue_text.endswith(('.', '?', '!', ',', ';', '，', '。', '？', '！')):
+            sub_index += 1
+            phrase = " ".join(current_words)
+            if any(ord(char) > 127 for char in phrase):
+                phrase = phrase.replace(" ", "")
+            sub_items.append(
+                formatter(
+                    idx=sub_index,
+                    start_time=current_start_time,
+                    end_time=current_end_time,
+                    sub_text=phrase,
+                )
+            )
+            current_words = []
+            current_start_time = None
+
+    if current_words:
+        sub_index += 1
+        phrase = " ".join(current_words)
+        if any(ord(char) > 127 for char in phrase):
+            phrase = phrase.replace(" ", "")
+        sub_items.append(
+            formatter(
+                idx=sub_index,
+                start_time=current_start_time,
+                end_time=int(sub_maker.cues[-1].end.total_seconds() * 10000000),
+                sub_text=phrase,
+            )
+        )
+
+    return sub_items
+
+
+def _build_dynamic_subtitle_items_from_legacy_submaker(
+    sub_maker: SubMaker, original_text: str, max_words: int = 3
+) -> list[str]:
+    import re
+    bracketed_words = set(re.findall(r'\[(.*?)\]', original_text.lower())) if original_text else set()
+
+    formatter = _build_subtitle_formatter()
+    sub_items = []
+    sub_index = 0
+    current_words = []
+    start_time = -1.0
+
+    legacy_offsets = getattr(sub_maker, "offset", [])
+    legacy_subs = getattr(sub_maker, "subs", [])
+    for _, (offset, sub) in enumerate(zip(legacy_offsets, legacy_subs)):
+        current_start_time, current_end_time = offset
+        sub_text = unescape(sub).strip()
+        if not sub_text:
+            continue
+        
+        clean_sub = re.sub(r'[^\w\s]', '', sub_text).lower()
+        if clean_sub in bracketed_words:
+            sub_text = f"[{sub_text}]"
+
+        if start_time < 0:
+            start_time = current_start_time
+
+        current_words.append(sub_text)
+
+        if len(current_words) >= max_words or sub_text.endswith(('.', '?', '!', ',', ';', '，', '。', '？', '！')):
+            sub_index += 1
+            phrase = " ".join(current_words)
+            if any(ord(char) > 127 for char in phrase):
+                phrase = phrase.replace(" ", "")
+            sub_items.append(
+                formatter(
+                    idx=sub_index,
+                    start_time=start_time,
+                    end_time=current_end_time,
+                    sub_text=phrase,
+                )
+            )
+            start_time = -1.0
+            current_words = []
+
+    if current_words:
+        sub_index += 1
+        phrase = " ".join(current_words)
+        if any(ord(char) > 127 for char in phrase):
+            phrase = phrase.replace(" ", "")
+        sub_items.append(
+            formatter(
+                idx=sub_index,
+                start_time=start_time,
+                end_time=legacy_offsets[-1][1],
+                sub_text=phrase,
+            )
+        )
+
+    return sub_items
+
+
+def create_subtitle(sub_maker: SubMaker, text: str, subtitle_file: str, subtitle_style: str = "classic"):
     """
     优化字幕文件
     1. 将字幕文件按照标点符号分割成多行
     2. 逐行匹配字幕文件中的文本
     3. 生成新的字幕文件
     """
-    text = _format_text(text)
-    script_lines = utils.split_string_by_punctuations(text)
     try:
+        if subtitle_style == "dynamic":
+            if hasattr(sub_maker, "cues") and sub_maker.cues:
+                sub_items = _build_dynamic_subtitle_items_from_edge_cues(sub_maker, original_text=text)
+            else:
+                sub_items = _build_dynamic_subtitle_items_from_legacy_submaker(sub_maker, original_text=text)
+            _write_subtitle_items(sub_items, subtitle_file)
+            return
+
+        text = _format_text(text)
+        script_lines = utils.split_string_by_punctuations(text)
         if hasattr(sub_maker, "cues") and sub_maker.cues:
             sub_items = _build_subtitle_items_from_edge_cues(sub_maker, script_lines)
         else:

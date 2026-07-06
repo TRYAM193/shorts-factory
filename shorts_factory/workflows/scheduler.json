@@ -1,0 +1,112 @@
+{
+  "name": "Shorts Factory - Scheduler",
+  "nodes": [
+    {
+      "parameters": {
+        "triggerTimes": {
+          "item": [
+            {
+              "mode": "everyHour"
+            }
+          ]
+        }
+      },
+      "id": "e9354020-fc61-4bb2-8051-512c5b707455",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1.1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://web-automations-496916.supabase.co/rest/v1/channels?is_active=eq.true",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "your-supabase-anon-key-here"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer your-supabase-anon-key-here"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "673f3240-da2e-4b2e-a120-192a0eaa3c68",
+      "name": "Fetch Active Channels",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const items = $input.all();\nconst currentHour = new Date().getUTCHours();\n\n// Basic Cron Matcher: checks if the 'hour' field in posting_schedule (e.g. '0 12 * * *') matches current UTC hour.\nconst activeNow = items.filter(item => {\n  const channel = item.json;\n  const schedule = channel.posting_schedule || '0 12 * * *';\n  const parts = schedule.split(' ');\n  if (parts.length >= 2) {\n    const cronHour = parts[1];\n    return cronHour === '*' || parseInt(cronHour) === currentHour;\n  }\n  return false;\n});\n\nreturn activeNow;"
+      },
+      "id": "ba2a32c0-8a2e-4b3d-b420-18ab0aaa2c69",
+      "name": "Filter Channels by Hour",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n.tryam193.in/webhook/shorts-factory/start-render",
+        "sendBody": true,
+        "contentType": "json",
+        "jsonBody": "{\n  \"channelId\": \"={{ $json.id }}\",\n  \"niche\": \"={{ $json.niche }}\"\n}",
+        "options": {}
+      },
+      "id": "ef2a32c0-9a2e-4b4d-b620-19ab0aaa2c70",
+      "name": "Trigger Start Render",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [950, 300]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Active Channels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Active Channels": {
+      "main": [
+        [
+          {
+            "node": "Filter Channels by Hour",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Channels by Hour": {
+      "main": [
+        [
+          {
+            "node": "Trigger Start Render",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

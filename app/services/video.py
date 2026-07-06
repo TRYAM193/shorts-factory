@@ -70,9 +70,9 @@ audio_codec = "aac"
 audio_bitrate = "192k"
 fps = 30
 # FFmpeg 按帧率拼接/转码时，最终时长可能比 MoviePy 读到的理论时长短几十毫秒。
-# 这里给视频素材多留一个很小的安全余量，避免音频末尾因为帧舍入出现黑屏、
+# 这里给视频素材多留一个安全余量，避免音频末尾因为帧舍入出现黑屏、
 # 卡顿或最后一小段旁白没有画面的情况。
-_VIDEO_DURATION_SAFETY_MARGIN = 0.1
+_VIDEO_DURATION_SAFETY_MARGIN = 1.5
 _BGM_EXTENSIONS = (".mp3",)
 _DEFAULT_VIDEO_CODEC = "libx264"
 _SUPPORTED_VIDEO_CODECS = (
@@ -932,10 +932,34 @@ def generate_video(
             return "#000000" if params.text_background_color else None
         return params.text_background_color
 
+    text_clip_counter = 0
+
     def create_text_clip(subtitle_item):
+        nonlocal text_clip_counter
         params.font_size = int(params.font_size)
         params.stroke_width = int(params.stroke_width)
         phrase = subtitle_item[1]
+        
+        fore_color = params.text_fore_color
+        style = getattr(params, "subtitle_style", "classic")
+        active_color = getattr(params, "active_word_color", "#FFCC00")
+        
+        if style == "dynamic":
+            has_brackets = "[" in phrase and "]" in phrase
+            phrase_clean = phrase.replace("[", "").replace("]", "")
+            if has_brackets:
+                fore_color = active_color
+            else:
+                lower_phrase = phrase_clean.lower()
+                power_words = ["stop", "never", "always", "fix", "instantly", "growth", "money", "rich", "posture", "power", "danger", "secret", "workout", "fitness", "core", "breath"]
+                if any(pw in lower_phrase.split() for pw in power_words):
+                    fore_color = active_color
+                elif len(phrase_clean.split()) == 1:
+                    if text_clip_counter % 2 == 1:
+                        fore_color = active_color
+            phrase = phrase_clean
+
+        text_clip_counter += 1
         max_width = video_width * 0.9
         bg_color = resolve_subtitle_background_color()
         rounded_bg_enabled = bool(
@@ -943,10 +967,6 @@ def generate_video(
         )
         has_subtitle_background = bool(bg_color)
         pad_x = int(params.font_size * 0.6) if has_subtitle_background else 0
-        # 字幕背景需要给文字左右留出明确内边距。先从可用宽度中扣除
-        # padding 再换行，避免长英文或大字号刚好撑满 90% 视频宽度后，
-        # 文字贴到背景框边缘，看起来像被裁切。普通矩形背景和圆角背景
-        # 都走这条逻辑；无背景字幕则保持原有最大宽度。
         text_max_width = max(1, int(max_width) - 2 * pad_x)
         wrapped_txt, txt_height = wrap_text(
             phrase,
@@ -960,15 +980,9 @@ def generate_video(
         text_clip_margin_y = max(
             int(params.font_size * 0.3), int(params.stroke_width * 2)
         )
-        # MoviePy 在 `method=label` 下会自动收缩文本框高度，遇到多行字幕、
-        # 描边或背景色时，容易把最后一行的下半部分裁掉。这里显式传入
-        # 一个更保守的高度，把行间距和额外上下留白一并算进去，保证字幕
-        # 背景框与文字本身都能完整渲染出来。
         clip_h = int(txt_height + vertical_padding + (interline * line_count))
 
         if rounded_bg_enabled:
-            # 圆角背景需要贴合文字宽度，而不是沿用 90% 视频宽度。这里先用
-            # PIL 测量最长一行文字，再加水平内边距，避免短字幕出现过宽底板。
             try:
                 font = ImageFont.truetype(font_path, params.font_size)
                 text_w = max(
@@ -987,7 +1001,7 @@ def generate_video(
                 text=wrapped_txt,
                 font=font_path,
                 font_size=params.font_size,
-                color=params.text_fore_color,
+                color=fore_color,
                 bg_color=None,
                 stroke_color=params.stroke_color,
                 stroke_width=params.stroke_width,
@@ -1018,7 +1032,7 @@ def generate_video(
                 text=wrapped_txt,
                 font=font_path,
                 font_size=params.font_size,
-                color=params.text_fore_color,
+                color=fore_color,
                 bg_color=None,
                 stroke_color=params.stroke_color,
                 stroke_width=params.stroke_width,
@@ -1049,7 +1063,7 @@ def generate_video(
                 text=wrapped_txt,
                 font=font_path,
                 font_size=params.font_size,
-                color=params.text_fore_color,
+                color=fore_color,
                 bg_color=None,
                 stroke_color=params.stroke_color,
                 stroke_width=params.stroke_width,
@@ -1061,21 +1075,30 @@ def generate_video(
         _clip = _clip.with_start(subtitle_item[0][0])
         _clip = _clip.with_end(subtitle_item[0][1])
         _clip = _clip.with_duration(duration)
+
+        if style == "dynamic":
+            def pop_effect(t):
+                if t < 0.12:
+                    return 0.85 + (1.1 - 0.85) * (t / 0.12)
+                elif t < 0.20:
+                    return 1.1 - (1.1 - 1.0) * ((t - 0.12) / 0.08)
+                return 1.0
+            _clip = _clip.resized(pop_effect)
+
         if params.subtitle_position == "bottom":
             _clip = _clip.with_position(("center", video_height * 0.95 - _clip.h))
         elif params.subtitle_position == "top":
             _clip = _clip.with_position(("center", video_height * 0.05))
         elif params.subtitle_position == "custom":
-            # Ensure the subtitle is fully within the screen bounds
-            margin = 10  # Additional margin, in pixels
+            margin = 10
             max_y = video_height - _clip.h - margin
             min_y = margin
             custom_y = (video_height - _clip.h) * (params.custom_position / 100)
             custom_y = max(
                 min_y, min(custom_y, max_y)
-            )  # Constrain the y value within the valid range
+            )
             _clip = _clip.with_position(("center", custom_y))
-        else:  # center
+        else:
             _clip = _clip.with_position(("center", "center"))
         return _clip
 
@@ -1115,7 +1138,8 @@ def generate_video(
         except Exception as e:
             logger.error(f"failed to add bgm: {str(e)}")
 
-    video_clip = video_clip.with_audio(audio_clip)
+    # Force the video duration to match the audio clip duration exactly, avoiding any silent trailing or cutting off
+    video_clip = video_clip.with_duration(audio_clip.duration).with_audio(audio_clip)
     # 显式沿用输入音频的采样率；如果取不到，再回退到 MoviePy 默认的 44100Hz。
     # 这样可以减少不同运行环境，尤其是 Docker 环境中再次重采样带来的音质波动。
     output_audio_fps = int(getattr(audio_clip, "fps", 0) or 44100)

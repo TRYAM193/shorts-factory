@@ -1,0 +1,33 @@
+FROM python:3.11-slim-bookworm
+
+WORKDIR /MoneyPrinterTurbo
+
+ENV PYTHONPATH="/MoneyPrinterTurbo"
+ENV PYTHONUNBUFFERED=1
+ENV OUTPUT_BUCKET="shorts-factory-renders-web-automations-496916"
+ENV CALLBACK_URL="https://n8n.tryam193.in/webhook/shorts-factory/render-complete"
+ENV LLM_PROVIDER="pollinations"
+ENV SUBTITLE_PROVIDER="edge"
+ENV DEFAULT_VOICE_NAME="en-US-GuyNeural-Male"
+ENV YOUTUBE_CHANNEL_NAME="PLACEHOLDER_CHANNEL_NAME"
+ENV YOUTUBE_CHANNEL_HANDLE="@PLACEHOLDER_HANDLE"
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg \
+    imagemagick \
+    git \
+    fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN sed -i '/<policy domain="path" rights="none" pattern="@\*"/d' /etc/ImageMagick-6/policy.xml || true
+
+COPY requirements.txt ./
+RUN pip install --no-cache-dir --retries 3 --timeout 120 -r requirements.txt \
+    && pip install --no-cache-dir --retries 3 --timeout 120 google-cloud-storage==2.19.0 toml==0.10.2
+
+COPY . .
+
+RUN mkdir -p /MoneyPrinterTurbo/storage/tasks /MoneyPrinterTurbo/storage/cache_videos \
+    && chmod -R 777 /MoneyPrinterTurbo/storage
+
+CMD ["python", "-m", "shorts_factory.render_worker"]
